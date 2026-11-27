@@ -221,6 +221,7 @@ static PkResults *error_handler (PkTask *task, PkClient *client, GAsyncResult *r
         message (buf, MSG_PROMPT);
         g_free (buf);
         g_object_unref (pkerror);
+        g_object_unref (results);
         return NULL;
     }
 
@@ -295,16 +296,20 @@ static gboolean refresh_cache (gpointer data)
     task = pk_task_new ();
 
     pk_client_refresh_cache_async (PK_CLIENT (task), TRUE, NULL, (PkProgressCallback) progress, NULL, (GAsyncReadyCallback) compare_versions, NULL);
+
+    g_object_unref (task);
     return FALSE;
 }
 
 static void compare_versions (PkClient *client, GAsyncResult *res, gpointer data)
 {
-    if (!error_handler (NULL, client, res, _("updating cache"))) return;
+    PkResults *results = error_handler (NULL, client, res, _("updating cache"));
+    if (!results) return;
+    g_object_unref (results);
 
     message (_("Comparing versions - please wait..."), MSG_PULSE);
 
-    pk_client_get_updates_async (client, PK_FILTER_ENUM_NONE, NULL, (PkProgressCallback) progress, NULL, (GAsyncReadyCallback) start_install, data);
+    pk_client_get_updates_async (client, pk_bitfield_value (PK_FILTER_ENUM_NONE), NULL, (PkProgressCallback) progress, NULL, (GAsyncReadyCallback) start_install, data);
 }
 
 static gboolean filter_fn (PkPackage *package, gpointer user_data)
@@ -334,6 +339,7 @@ static void start_install (PkClient *client, GAsyncResult *res, gpointer data)
     if (!results) return;
 
     sack = pk_results_get_package_sack (results);
+    g_object_unref (results);
     fsack = pk_package_sack_filter (sack, filter_fn, data);
 
     if (pk_package_sack_get_size (fsack) > 0)
@@ -356,7 +362,10 @@ static void start_install (PkClient *client, GAsyncResult *res, gpointer data)
 
 static void install_done (PkTask *task, GAsyncResult *res, gpointer data)
 {
-    if (!error_handler (task, NULL, res, _("installing packages"))) return;
+    PkResults *results = error_handler (task, NULL, res, _("installing packages"));
+    if (!results) return;
+    g_object_unref (results);
+
     gtk_window_set_title (GTK_WINDOW (msg_dlg), _("Install complete"));
 
     if (access ("/run/reboot-required", F_OK))
